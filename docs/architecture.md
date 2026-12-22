@@ -1,67 +1,67 @@
 # Mini Chat Architecture
 
-Mini Chat is a single-screen, offline-only Flutter application with an iOS-inspired messaging interface. All state is kept in memory using `setState`; there is no backend, database, external state-management package, or network translation API.
+Mini Chat is a single-screen Flutter messaging app with an iOS-inspired UI, `setState` state management, disabled-when-empty sending, unread message tracking, free key-less English→Telugu translation for new messages, and local persistence across restarts.
 
 ## 1. Widget Tree and Ownership
 
 ```text
 main()
 └── MiniChatApp (StatefulWidget — owns _isDarkMode)
-    └── MaterialApp (light/dark AppTheme, active ThemeMode)
-        └── ChatScreen (StatefulWidget — owns _messages, _textController, _scrollController, _nextMessageId)
+    └── MaterialApp (AppTheme.light / AppTheme.dark, active ThemeMode)
+        └── ChatScreen (StatefulWidget — owns _messages, _textController, _scrollController,
+            │           _canSend, _nextMessageId, _storageService, _translationService)
             └── Scaffold -> SafeArea -> Center -> ConstrainedBox(maxWidth: 760)
-                ├── ChatHeader (StatelessWidget — contact avatar, status, theme toggle button)
+                ├── ChatHeader (avatar, status, unread pill + mark-all-read, theme toggle)
                 ├── Divider
                 ├── Expanded -> ListView.builder
-                │   └── MessageBubble (StatelessWidget — one per ChatMessage, container-relative width)
-                └── MessageComposer (StatelessWidget — text field and Send button)
+                │   └── MessageBubble (alignment, unread dot, tap-to-read, timestamp, translate)
+                └── MessageComposer (multi-line TextField, disabled-when-empty Send button)
 ```
 
 ## 2. Folder Structure
 
 | Path | Responsibility |
 | --- | --- |
-| `lib/main.dart` | Entry point (`main()`) and root `MiniChatApp` widget managing light/dark `ThemeMode`. |
-| `lib/theme/app_theme.dart` | Material 3 light and dark `ThemeData` definitions with shared seed color `#0A84FF`. |
-| `lib/models/chat_message.dart` | Immutable `ChatMessage` data model, `displayedText`, `formattedTime`, and `copyWith`. |
-| `lib/data/sample_messages.dart` | `buildSampleMessages()` factory supplying the five English–Telugu conversation records. |
-| `lib/screens/chat_screen.dart` | Stateful conversation screen owning messages, controllers, validation, translation toggling, auto-scrolling, and responsive max-width layout. |
-| `lib/widgets/chat_header.dart` | Reusable header showing the contact avatar, online indicator, name, status, and theme button. |
-| `lib/widgets/message_bubble.dart` | Reusable message bubble handling alignment, colors, corner shaping, timestamp, and per-message translation toggle. |
-| `lib/widgets/message_composer.dart` | Reusable bottom input bar with multi-line `TextField` and circular Send `IconButton`. |
-| `test/widget_test.dart` | Widget tests covering initial messages, timestamps, alignment, validation, sending, translation toggling, auto-scrolling, and theme switching. |
-| `android/` | Flutter Android platform scaffolding (`com.example.mini_chat`). |
-| `web/` | Flutter Web platform scaffolding for Chrome (`index.html`, `manifest.json`, icons). |
+| `lib/main.dart` | Entry point (`main()`) and `MiniChatApp` managing light/dark `ThemeMode`. |
+| `lib/theme/app_theme.dart` | Material 3 light and dark `ThemeData` with shared `AppTheme.seedColor` (`#0A84FF`). |
+| `lib/models/chat_message.dart` | Immutable `ChatMessage` with `isRead`, `displayedText`, `formattedTime`, `copyWith`, `toJson`, and `fromJson`. |
+| `lib/data/sample_messages.dart` | `buildSampleMessages()` supplying the five English–Telugu records (incoming messages `1`, `3`, `4` start unread). |
+| `lib/services/message_storage_service.dart` | Persists and restores `List<ChatMessage>` as JSON via `SharedPreferences`. |
+| `lib/services/translation_service.dart` | Calls the free, key-less MyMemory API (`en|te`) with timeout, entity decoding, and in-memory caching. |
+| `lib/screens/chat_screen.dart` | Coordinates state, composer listener (`_canSend`), unread counts, persistence, auto-scroll, and translation requests. |
+| `lib/widgets/chat_header.dart` | Header with avatar, green online dot, contact name, clickable unread badge (`N unread`), and theme button. |
+| `lib/widgets/message_bubble.dart` | Bubble layout (`LayoutBuilder` 78% cap), left/right alignment, unread dot, tap-to-read, timestamp, and translation button. |
+| `lib/widgets/message_composer.dart` | Rounded input field and circular Send button disabled when `canSend` is `false`. |
+| `test/widget_test.dart` | 9 widget tests covering core UX, disabled Send, unread badge, auto-scroll, theme toggle, and restart persistence. |
+| `test/message_storage_service_test.dart` | 2 unit tests for JSON save/load round-trip, corrupted JSON fallback, and clearing. |
+| `test/translation_service_test.dart` | 2 mocked API unit tests for parsing, caching, empty input, quota exhaustion, and HTTP errors. |
 
 ## 3. Data Flow
 
-Data flows strictly downward through constructor arguments, and user actions flow upward through callbacks:
+Data flows downward via constructor parameters; user actions flow upward via callbacks:
 
-1. **Theme switching**: `ChatHeader` invokes `onToggleTheme` → `MiniChatApp._toggleTheme()` flips `_isDarkMode` inside `setState` → `MaterialApp` rebuilds with the new `ThemeMode`.
-2. **Sending messages**: `MessageComposer` invokes `onSend` (from the Send button or keyboard submit) → `ChatScreen._sendMessage()` trims `_textController.text`, ignores empty/whitespace-only input, appends a new outgoing `ChatMessage` with `teluguText: null`, increments `_nextMessageId`, clears `_textController`, and schedules `_scrollToLatest()` in a post-frame callback.
-3. **Offline translation**: `MessageBubble` invokes `onTranslate` → `ChatScreen._toggleTranslation(messageId)` locates the message by ID, verifies `teluguText != null`, and replaces only that entry using `copyWith(isTranslated: !currentMessage.isTranslated)` inside `setState`.
-4. **Auto-scrolling**: `ChatScreen.initState()` jumps to `maxScrollExtent` after the first frame (`animate: false`). Each sent message schedules `_scrollToLatest(animate: true)` after layout so the newest bubble animates smoothly into view.
+1. **Theme switching**: `ChatHeader.onToggleTheme` → `MiniChatApp._toggleTheme()` flips `_isDarkMode` inside `setState`.
+2. **Composer empty guard**: `_textController` notifies `_handleComposerChanged()`, updating `_canSend = _textController.text.trim().isNotEmpty` only when it flips. `MessageComposer` disables both `IconButton.onPressed` and `onSubmitted` while `canSend` is `false`.
+3. **Sending + persistence + translation**: `_sendMessage()` appends the outgoing message (`isMe: true, isRead: true`), clears `_textController`, saves to `MessageStorageService`, schedules `_scrollToLatest()`, and invokes `_fetchTranslationForMessage()`. When MyMemory returns a Telugu translation, the bubble updates via `copyWith(teluguText: translated)` and persists again.
+4. **Unread tracking**: `_unreadCount` counts `!isMe && !isRead`. Tapping an unread incoming bubble calls `_markMessageRead(id)`; tapping the header pill calls `_markAllRead()`. Both persist immediately.
+5. **Translation toggle**: `_toggleTranslation(id)` flips `isTranslated` via `copyWith` and persists the chosen language.
 
-## 4. Assessment Requirement Mapping
+## 4. Persistence Strategy (and Upgrade Path)
 
-| Requirement | Responsible File / Symbol |
+- **Current implementation**: `MessageStorageService` encodes `List<ChatMessage>` to JSON and stores it under `mini_chat_messages_v1` in `SharedPreferences` (`localStorage` on web, native XML prefs on Android). It is synchronous-feeling on startup because `ChatScreen` immediately paints the sample messages and swaps in persisted data as soon as `loadMessages()` finishes.
+- **Fault tolerance**: Corrupted JSON or storage errors return `null` instead of crashing, letting the app fall back cleanly to the five sample messages.
+- **Scaling path**: Because `ChatScreen` depends on `MessageStorageService` (injectable via constructor), migrating later to SQLite (`sqflite` / `drift`) for paginated history, Hive/Isar for faster binary reads, or a cloud backend (Firestore / REST API) only requires swapping that service implementation.
+
+## 5. Requirement Mapping
+
+| Requirement | Responsible Code |
 | --- | --- |
-| iOS-inspired messaging screen | `lib/theme/app_theme.dart`, `lib/screens/chat_screen.dart`, `lib/widgets/*` |
-| Five supplied English–Telugu messages | `lib/data/sample_messages.dart` (`buildSampleMessages`) |
-| Incoming left / outgoing right alignment | `lib/widgets/message_bubble.dart` (`Align` driven by `message.isMe`) |
-| Individual offline translation toggles | `ChatMessage.displayedText`, `ChatMessage.copyWith`, `ChatScreen._toggleTranslation`, `MessageBubble` `TextButton` |
-| Text input and Send button | `lib/widgets/message_composer.dart` (`TextField`, `IconButton`) |
-| Send adds message and clears input | `lib/screens/chat_screen.dart` (`_sendMessage`, `_textController.clear()`) |
-| Empty and spaces-only validation | `lib/screens/chat_screen.dart` (`_textController.text.trim()` + `if (text.isEmpty) return;`) |
-| Automatic scroll to newest message | `lib/screens/chat_screen.dart` (`_scrollToLatest`, `WidgetsBinding.instance.addPostFrameCallback`) |
-| Message timestamps | `lib/models/chat_message.dart` (`formattedTime`), `lib/widgets/message_bubble.dart` |
-| Light and dark themes | `lib/theme/app_theme.dart`, `lib/main.dart` (`_isDarkMode`, `_toggleTheme`), `lib/widgets/chat_header.dart` |
-| Responsive Chrome and Android layout | `lib/screens/chat_screen.dart` (`Center` + `ConstrainedBox(maxWidth: 760)`), `lib/widgets/message_bubble.dart` (`LayoutBuilder` 78% cap) |
-| Offline-only, no backend/API | No network packages in `pubspec.yaml`; all translation data is local |
-
-## 5. Missing or Out-of-Scope Items
-
-- **Persistence**: Messages reset to the five sample records when the app restarts (no database or local storage by brief constraint).
-- **Translation for user-typed messages**: Only the five supplied messages contain `teluguText`; newly sent messages set `teluguText: null` and display a disabled `No translation` label.
-- **No external services**: No backend, authentication, Firebase, push notifications, or live translation APIs are included.
-- **iOS platform folder**: Only `android/` and `web/` platform scaffolding are included as requested; `flutter create --platforms=ios .` can add iOS scaffolding later on macOS.
+| Five English–Telugu sample messages | `lib/data/sample_messages.dart` |
+| Left/right alignment + timestamps | `lib/widgets/message_bubble.dart`, `ChatMessage.formattedTime` |
+| Disable Send while input is empty/spaces | `ChatScreen._handleComposerChanged`, `MessageComposer.canSend` |
+| Unread message count in app bar | `ChatScreen._unreadCount`, `ChatHeader` (`unread-badge`), `MessageBubble` (`unread-dot-*`) |
+| Persist messages across restarts | `ChatMessage.toJson`/`fromJson`, `lib/services/message_storage_service.dart`, `ChatScreen._loadSavedMessages`/`_persistMessages` |
+| Offline sample + live new message translation | `ChatMessage.displayedText`, `lib/services/translation_service.dart`, `ChatScreen._fetchTranslationForMessage` |
+| Auto-scroll to newest message | `ChatScreen._scrollToLatest` + `addPostFrameCallback` |
+| Light and dark themes | `lib/theme/app_theme.dart`, `lib/main.dart`, `lib/widgets/chat_header.dart` |
+| Responsive Chrome and Android layout | `ConstrainedBox(maxWidth: 760)` in `ChatScreen`, `LayoutBuilder` in `MessageBubble` |

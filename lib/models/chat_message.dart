@@ -7,6 +7,7 @@ class ChatMessage {
     required this.isMe,
     required this.sentAt,
     this.isTranslated = false,
+    this.isRead = true,
   });
 
   final int id;
@@ -16,6 +17,7 @@ class ChatMessage {
   final bool isMe;
   final DateTime sentAt;
   final bool isTranslated;
+  final bool isRead;
 
   String get displayedText {
     if (isTranslated && teluguText != null) {
@@ -31,15 +33,42 @@ class ChatMessage {
     return '$hour:$minute $period';
   }
 
-  ChatMessage copyWith({bool? isTranslated}) {
+  ChatMessage copyWith({String? teluguText, bool? isTranslated, bool? isRead}) {
     return ChatMessage(
       id: id,
       sender: sender,
       englishText: englishText,
-      teluguText: teluguText,
+      teluguText: teluguText ?? this.teluguText,
       isMe: isMe,
       sentAt: sentAt,
       isTranslated: isTranslated ?? this.isTranslated,
+      isRead: isRead ?? this.isRead,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'sender': sender,
+      'englishText': englishText,
+      'teluguText': teluguText,
+      'isMe': isMe,
+      'sentAt': sentAt.toIso8601String(),
+      'isTranslated': isTranslated,
+      'isRead': isRead,
+    };
+  }
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    return ChatMessage(
+      id: json['id'] as int,
+      sender: json['sender'] as String,
+      englishText: json['englishText'] as String,
+      teluguText: json['teluguText'] as String?,
+      isMe: json['isMe'] as bool,
+      sentAt: DateTime.parse(json['sentAt'] as String),
+      isTranslated: json['isTranslated'] as bool? ?? false,
+      isRead: json['isRead'] as bool? ?? true,
     );
   }
 }

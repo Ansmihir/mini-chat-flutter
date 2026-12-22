@@ -11,6 +11,7 @@ List<ChatMessage> buildSampleMessages() {
       teluguText: 'శుభోదయం!',
       isMe: false,
       sentAt: now.subtract(const Duration(minutes: 12)),
+      isRead: false,
     ),
     ChatMessage(
       id: 2,
@@ -19,6 +20,7 @@ List<ChatMessage> buildSampleMessages() {
       teluguText: 'మీరు ఎలా ఉన్నారు?',
       isMe: true,
       sentAt: now.subtract(const Duration(minutes: 11)),
+      isRead: true,
     ),
     ChatMessage(
       id: 3,
@@ -27,6 +29,7 @@ List<ChatMessage> buildSampleMessages() {
       teluguText: 'నేను బాగున్నాను, ధన్యవాదాలు.',
       isMe: false,
       sentAt: now.subtract(const Duration(minutes: 10)),
+      isRead: false,
     ),
     ChatMessage(
       id: 4,
@@ -35,6 +38,7 @@ List<ChatMessage> buildSampleMessages() {
       teluguText: 'మీరు సమావేశానికి వస్తున్నారా?',
       isMe: false,
       sentAt: now.subtract(const Duration(minutes: 9)),
+      isRead: false,
     ),
     ChatMessage(
       id: 5,
@@ -43,6 +47,7 @@ List<ChatMessage> buildSampleMessages() {
       teluguText: 'అవును, నేను 10 గంటలకు అక్కడ ఉంటాను.',
       isMe: true,
       sentAt: now.subtract(const Duration(minutes: 8)),
+      isRead: true,
     ),
   ];
 }

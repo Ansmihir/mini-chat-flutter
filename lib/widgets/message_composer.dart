@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 class MessageComposer extends StatelessWidget {
   const MessageComposer({
     required this.controller,
+    required this.canSend,
     required this.onSend,
     super.key,
   });
 
   final TextEditingController controller;
+  final bool canSend;
   final VoidCallback onSend;
 
   @override
@@ -16,6 +18,12 @@ class MessageComposer extends StatelessWidget {
     final inputColor = theme.brightness == Brightness.dark
         ? const Color(0xFF26262C)
         : Colors.white;
+    final sendBackground = canSend
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurface.withValues(alpha: 0.12);
+    final sendForeground = canSend
+        ? Colors.white
+        : theme.colorScheme.onSurface.withValues(alpha: 0.38);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
@@ -28,7 +36,11 @@ class MessageComposer extends StatelessWidget {
               minLines: 1,
               maxLines: 4,
               textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onSend(),
+              onSubmitted: (_) {
+                if (canSend) {
+                  onSend();
+                }
+              },
               decoration: InputDecoration(
                 hintText: 'iMessage',
                 filled: true,
@@ -56,12 +68,13 @@ class MessageComposer extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Material(
-            color: theme.colorScheme.primary,
+            color: sendBackground,
             shape: const CircleBorder(),
             child: IconButton(
               tooltip: 'Send message',
-              onPressed: onSend,
-              color: Colors.white,
+              onPressed: canSend ? onSend : null,
+              color: sendForeground,
+              disabledColor: sendForeground,
               icon: const Icon(Icons.arrow_upward_rounded),
             ),
           ),

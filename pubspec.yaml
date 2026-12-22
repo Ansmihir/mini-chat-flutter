@@ -1,5 +1,5 @@
 name: mini_chat
-description: A small iOS-inspired offline English-Telugu Flutter chat screen.
+description: An iOS-inspired Flutter chat app with English-Telugu translation, unread counts, and local persistence.
 publish_to: "none"
 version: 1.0.0+1
 
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
+  shared_preferences: ^2.3.5
 
 dev_dependencies:
   flutter_test:

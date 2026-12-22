@@ -3,16 +3,27 @@ import 'package:flutter/material.dart';
 class ChatHeader extends StatelessWidget {
   const ChatHeader({
     required this.isDarkMode,
+    required this.unreadCount,
+    required this.onMarkAllRead,
     required this.onToggleTheme,
     super.key,
   });
 
   final bool isDarkMode;
+  final int unreadCount;
+  final VoidCallback onMarkAllRead;
   final VoidCallback onToggleTheme;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hasUnread = unreadCount > 0;
+    final badgeBackground = hasUnread
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurface.withValues(alpha: 0.10);
+    final badgeForeground = hasUnread
+        ? Colors.white
+        : theme.colorScheme.onSurface.withValues(alpha: 0.65);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
@@ -73,6 +84,32 @@ class ChatHeader extends StatelessWidget {
               ],
             ),
           ),
+          Tooltip(
+            message: hasUnread ? 'Mark all as read' : 'All messages read',
+            child: Material(
+              color: badgeBackground,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                key: const ValueKey('unread-badge'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: hasUnread ? onMarkAllRead : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  child: Text(
+                    '$unreadCount unread',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: badgeForeground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           IconButton(
             tooltip: 'Switch theme',
             onPressed: onToggleTheme,

@@ -1,153 +1,87 @@
-# Mini Chat — Code and Workflow Walkthrough
+# Mini Chat — Code Walkthrough
 
-This walkthrough describes every Dart file, class, constructor, property, method, callback, and key statement in the actual implementation under `lib/` and `test/`.
+This guide walks through every Dart file, class, constructor, property, method, callback, and test in the current codebase.
 
-## 1. Application Flow
+## 1. `lib/main.dart`
 
-```text
-lib/main.dart
-  └── MiniChatApp (owns _isDarkMode)
-       └── ChatScreen (owns _messages, _textController, _scrollController, _nextMessageId)
-            └── Center -> ConstrainedBox(maxWidth: 760)
-                 ├── ChatHeader (contact info and theme toggle button)
-                 ├── Divider
-                 ├── Expanded -> ListView.builder
-                 │    └── MessageBubble (one bubble per ChatMessage)
-                 └── MessageComposer (text field and Send button)
+- `main()` calls `runApp(const MiniChatApp())`.
+- `MiniChatApp extends StatefulWidget`: owns `_isDarkMode` (starts `false`) and `_toggleTheme()`, which toggles `_isDarkMode` inside `setState`.
+- Builds `MaterialApp` with `AppTheme.light`, `AppTheme.dark`, `themeMode`, and `home: ChatScreen(isDarkMode: _isDarkMode, onToggleTheme: _toggleTheme)`.
 
-lib/data/sample_messages.dart creates the initial five ChatMessage objects.
-lib/models/chat_message.dart defines the immutable data model for each bubble.
-lib/theme/app_theme.dart defines AppTheme.light and AppTheme.dark.
-```
+## 2. `lib/theme/app_theme.dart`
 
-`ChatScreen` owns all chat state, and child widgets receive data and callbacks through their constructors. `MiniChatApp` owns the app-wide theme mode because `MaterialApp` sits above `ChatScreen`.
+- `AppTheme` uses a private constructor (`const AppTheme._()`) because it only exposes static configuration.
+- `seedColor = Color(0xFF0A84FF)` is shared by `AppTheme.light` (`#F7F7FA` scaffold) and `AppTheme.dark` (`#101014` scaffold), both using Material 3.
 
-## 2. `lib/main.dart`
+## 3. `lib/models/chat_message.dart`
 
-- `void main()` calls `runApp(const MiniChatApp())` to mount the root widget.
-- `MiniChatApp extends StatefulWidget` with `const MiniChatApp({super.key})`. It is stateful because the active theme can change at runtime.
-- `createState()` returns `_MiniChatAppState`.
-- `_MiniChatAppState`:
-  - `bool _isDarkMode = false;` starts the app in light mode.
-  - `void _toggleTheme()` flips `_isDarkMode` inside `setState`, triggering a rebuild of `MaterialApp`.
-  - `Widget build(BuildContext context)` returns a `MaterialApp` with `title: 'Mini Chat'`, `debugShowCheckedModeBanner: false`, `theme: AppTheme.light`, `darkTheme: AppTheme.dark`, and `themeMode: _isDarkMode ? ThemeMode.dark : ThemeMode.light`.
-  - `home` passes `isDarkMode: _isDarkMode` and `onToggleTheme: _toggleTheme` to `ChatScreen` so the child can request theme changes without mutating parent state directly.
+- Immutable `ChatMessage` data model with fields: `id`, `sender`, `englishText`, `teluguText` (`String?`), `isMe`, `sentAt` (`DateTime`), `isTranslated` (default `false`), and `isRead` (default `true`).
+- `displayedText`: returns `teluguText!` only when `isTranslated && teluguText != null`; otherwise returns `englishText`.
+- `formattedTime`: 12-hour `h:mm AM/PM` formatter using `padLeft(2, '0')`.
+- `copyWith({String? teluguText, bool? isTranslated, bool? isRead})`: creates an updated copy without mutating existing instances.
+- `toJson()` and `factory ChatMessage.fromJson(Map<String, dynamic>)`: serialize/deserialize every field (including ISO-8601 `sentAt`) for `SharedPreferences` persistence.
 
-## 3. `lib/theme/app_theme.dart`
+## 4. `lib/data/sample_messages.dart`
 
-- `class AppTheme` groups two static `ThemeData` instances:
-  - `AppTheme.light`: `useMaterial3: true`, `brightness: Brightness.light`, `ColorScheme.fromSeed(seedColor: const Color(0xFF0A84FF), brightness: Brightness.light)`, and `scaffoldBackgroundColor: const Color(0xFFF7F7FA)`.
-  - `AppTheme.dark`: `useMaterial3: true`, `brightness: Brightness.dark`, `ColorScheme.fromSeed(seedColor: const Color(0xFF0A84FF), brightness: Brightness.dark)`, and `scaffoldBackgroundColor: const Color(0xFF101014)`.
-- Sharing the blue seed keeps accents consistent across both modes while `brightness` adjusts foreground, surface, and divider defaults.
+- `buildSampleMessages()` builds the five fictional English–Telugu messages with relative timestamps from `DateTime.now()`.
+- Incoming messages (`id`: `1`, `3`, `4`, `sender: 'Ravi'`, `isMe: false`) start with `isRead: false` so the header shows **`3 unread`** on first launch.
+- Outgoing messages (`id`: `2`, `5`, `sender: 'Me'`, `isMe: true`) start with `isRead: true`.
 
-## 4. `lib/models/chat_message.dart`
+## 5. `lib/services/message_storage_service.dart`
 
-- `class ChatMessage` is an immutable data model representing one message.
-- Constructor `const ChatMessage({required this.id, required this.sender, required this.englishText, required this.teluguText, required this.isMe, required this.sentAt, this.isTranslated = false})`:
-  - `final int id`: unique identifier used for lookup and stable `ValueKey`s.
-  - `final String sender`: display sender label (`'Ravi'` or `'Me'`).
-  - `final String englishText`: original English message body.
-  - `final String? teluguText`: nullable Telugu translation (present for the five supplied messages, `null` for user-typed messages).
-  - `final bool isMe`: direction flag controlling alignment and bubble styling.
-  - `final DateTime sentAt`: timestamp stored for display.
-  - `final bool isTranslated`: whether Telugu is currently displayed; defaults to `false`.
-- `String get displayedText`: returns `teluguText!` only when `isTranslated && teluguText != null`; otherwise returns `englishText`.
-- `String get formattedTime`: converts `sentAt` into 12-hour format (`h:mm AM/PM`), mapping hour `0` and `12` to `12` and padding minutes with `padLeft(2, '0')`.
-- `ChatMessage copyWith({bool? isTranslated})`: returns a new `ChatMessage` preserving all fields while updating `isTranslated` if provided.
+- `MessageStorageService({this.storageKey = defaultStorageKey})` uses `SharedPreferences` under `'mini_chat_messages_v1'`.
+- `loadMessages()`: parses the saved JSON list into `List<ChatMessage>`, returning `null` if absent or corrupted.
+- `saveMessages(List<ChatMessage>)`: encodes every message via `toJson()` and writes the JSON string.
+- `clearMessages()`: removes the stored key.
+- Errors are caught cleanly so the chat stays functional even if storage is unavailable.
 
-## 5. `lib/data/sample_messages.dart`
+## 6. `lib/services/translation_service.dart`
 
-- `List<ChatMessage> buildSampleMessages()` builds and returns the five fictional English–Telugu messages:
-  1. `id: 1`, `sender: 'Ravi'`, `'Good morning!'` / `'శుభోదయం!'`, `isMe: false`, 12 minutes ago.
-  2. `id: 2`, `sender: 'Me'`, `'How are you?'` / `'మీరు ఎలా ఉన్నారు?'`, `isMe: true`, 11 minutes ago.
-  3. `id: 3`, `sender: 'Ravi'`, `'I am fine, thank you.'` / `'నేను బాగున్నాను, ధన్యవాదాలు.'`, `isMe: false`, 10 minutes ago.
-  4. `id: 4`, `sender: 'Ravi'`, `'Are you coming to the meeting?'` / `'మీరు సమావేశానికి వస్తున్నారా?'`, `isMe: false`, 9 minutes ago.
-  5. `id: 5`, `sender: 'Me'`, `'Yes, I will be there at 10.'` / `'అవును, నేను 10 గంటలకు అక్కడ ఉంటాను.'`, `isMe: true`, 8 minutes ago.
-- Captures `DateTime.now()` once so all relative timestamps are consistent. It is a function rather than a `const` list because timestamps depend on the current time.
+- `TranslationService({http.Client? client})` accepts an optional `http.Client` for unit testing.
+- `translateToTelugu(String text)`:
+  - Returns `null` for empty/whitespace-only input.
+  - Checks in-memory `_cache` before making a network request.
+  - Sends a GET request to `https://api.mymemory.translated.net/get?q=<text>&langpair=en|te` with an 8-second timeout (no API key required).
+  - Verifies HTTP `200`, `quotaFinished != true`, `responseStatus == '200'`, and non-empty `responseData['translatedText']`.
+  - Decodes basic HTML entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&apos;`), stores in `_cache`, and returns the Telugu string.
+  - Returns `null` on any exception or non-200 status.
+- `dispose()` closes the underlying `http.Client`.
 
-## 6. `lib/screens/chat_screen.dart`
+## 7. `lib/screens/chat_screen.dart`
 
-### Widget and State
+- Constructor takes `isDarkMode`, `onToggleTheme`, and optional `storageService` / `translationService` for testability.
+- State fields: `_textController`, `_scrollController`, `_storageService`, `_translationService`, `_ownsTranslationService`, `_messages` (defaults to `buildSampleMessages()`), `_nextMessageId` (`6`), and `_canSend` (`false`).
+- `_unreadCount` getter counts messages where `!message.isMe && !message.isRead`.
+- `initState()` attaches `_handleComposerChanged`, scrolls to bottom on first frame (`animate: false`), and calls `_loadSavedMessages()`.
+- `dispose()` removes the listener, disposes both controllers, and closes `_translationService` only if `ChatScreen` created it.
+- `_handleComposerChanged()` updates `_canSend = _textController.text.trim().isNotEmpty` inside `setState` only when the boolean actually changes.
+- `_loadSavedMessages()` replaces `_messages` if saved messages exist, bumps `_nextMessageId` to `maxId + 1`, and jumps to the bottom.
+- `_sendMessage()` validates trimmed text, appends a new outgoing message (`isRead: true`), resets `_canSend = false`, clears `_textController`, persists messages, schedules `_scrollToLatest()`, and triggers `_fetchTranslationForMessage(messageId, text)`.
+- `_fetchTranslationForMessage()` saves the fetched Telugu text onto the message with `copyWith(teluguText: translated)` and persists again (guarded by `mounted` and `index != -1`).
+- `_toggleTranslation()`, `_markMessageRead()`, and `_markAllRead()` update state immutably and persist immediately.
+- `build()` centers content inside `ConstrainedBox(maxWidth: 760)` with `ChatHeader`, `Divider`, `Expanded` `ListView.builder`, and `MessageComposer`.
 
-- `ChatScreen extends StatefulWidget`:
-  - Constructor accepts `required this.isDarkMode`, `required this.onToggleTheme`, and `super.key`.
-  - Both properties are `final` inputs passed down from `MiniChatApp`.
-- `_ChatScreenState`:
-  - `final List<ChatMessage> _messages = buildSampleMessages();` initializes the conversation with the five supplied messages.
-  - `final TextEditingController _textController = TextEditingController();` reads and clears the input field.
-  - `final ScrollController _scrollController = ScrollController();` controls list scroll position.
-  - `int _nextMessageId = 6;` assigns sequential IDs after sample IDs 1–5.
+## 8. `lib/widgets/chat_header.dart`
 
-### Lifecycle
+- Stateless header taking `isDarkMode`, `unreadCount`, `onMarkAllRead`, and `onToggleTheme`.
+- Renders the `CircleAvatar` (`R`), green online dot (`Stack`), `'Ravi'` / `'online'`, an interactive unread badge (`ValueKey('unread-badge')`) showing `'$unreadCount unread'` (blue & clickable to mark all read when `> 0`, subtle muted when `0`), and the light/dark toggle `IconButton`.
 
-- `initState()`: calls `super.initState()` and registers `WidgetsBinding.instance.addPostFrameCallback` to call `_scrollToLatest(animate: false)` after the initial frame layout.
-- `dispose()`: disposes `_textController` and `_scrollController` before calling `super.dispose()`.
+## 9. `lib/widgets/message_bubble.dart`
 
-### Methods and Callbacks
+- Stateless bubble taking `message`, `onTranslate`, and optional `onTap`.
+- `LayoutBuilder` constrains width to `78%` of the chat column; `Align` places incoming left and outgoing right.
+- `GestureDetector` handles `onTap` on unread incoming bubbles to mark them read.
+- Unread incoming bubbles render a 6px primary-colored dot (`ValueKey('unread-dot-${message.id}')`) next to `message.formattedTime`.
+- Translation button (`ValueKey('translate-${message.id}')`) toggles `'తెలుగు'` ↔ `'English'` when `teluguText != null`, or displays disabled `'No translation'` otherwise.
 
-- `void _sendMessage()`:
-  - Trims `_textController.text` with `.trim()`.
-  - Returns immediately if `text.isEmpty`, rejecting both empty and spaces-only input without modifying `_messages` or clearing the field.
-  - Inside `setState`, appends a new `ChatMessage` (`id: _nextMessageId`, `sender: 'Me'`, `englishText: text`, `teluguText: null`, `isMe: true`, `sentAt: DateTime.now()`), increments `_nextMessageId`, and calls `_textController.clear()`.
-  - Schedules `_scrollToLatest()` in `addPostFrameCallback` so `maxScrollExtent` reflects the newly laid-out bubble.
-- `void _toggleTranslation(int messageId)`:
-  - Searches `_messages` using `indexWhere((message) => message.id == messageId)`.
-  - Returns early if not found (`-1`) or if `teluguText == null`.
-  - Inside `setState`, replaces only `_messages[messageIndex]` with `currentMessage.copyWith(isTranslated: !currentMessage.isTranslated)`.
-- `void _scrollToLatest({bool animate = true})`:
-  - Guards on `_scrollController.hasClients`.
-  - Reads `_scrollController.position.maxScrollExtent`.
-  - Calls `animateTo` (280 ms, `Curves.easeOut`) when `animate` is `true`, or `jumpTo` on initial mount.
+## 10. `lib/widgets/message_composer.dart`
 
-### Responsive Build Layout
+- Stateless composer taking `controller`, `canSend`, and `onSend`.
+- `TextField` supports 1–4 lines and calls `onSend` in `onSubmitted` only when `canSend` is `true`.
+- Circular Send `IconButton` sets `onPressed: canSend ? onSend : null` and switches between primary blue/white (enabled) and muted surface/icon colors (disabled).
 
-- `build(BuildContext context)` caches `final theme = Theme.of(context)`.
-- Returns `Scaffold` → `SafeArea` → `Center` → `ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760))` so wide Chrome/desktop windows display a centered, readable chat column while Android phones remain full-width.
-- Inside the `Column`:
-  - `ChatHeader` receives `widget.isDarkMode` and `widget.onToggleTheme`.
-  - `Divider` uses `theme.dividerColor.withValues(alpha: 0.35)`.
-  - `Expanded` constrains `ListView.builder` (`controller: _scrollController`, `keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag`).
-  - Each item builds a `MessageBubble` with `ValueKey('message-${message.id}')`, `message`, and `onTranslate: () => _toggleTranslation(message.id)`.
-  - `MessageComposer` receives `controller: _textController` and `onSend: _sendMessage`.
+## 11. Tests
 
-## 7. `lib/widgets/chat_header.dart`
-
-- `ChatHeader extends StatelessWidget` with `required this.isDarkMode`, `required this.onToggleTheme`, and `super.key`.
-- Reads `Theme.of(context)` so colors adapt automatically in both modes.
-- Uses a `Stack` (`clipBehavior: Clip.none`) to place a green online dot (`Color(0xFF34C759)`) over a `CircleAvatar` displaying `'R'`, tinted with `theme.colorScheme.primary.withValues(alpha: 0.14)`.
-- `Expanded` holds the `'Ravi'` title and `'online'` subtitle (`theme.colorScheme.onSurface.withValues(alpha: 0.60)`).
-- `IconButton` has `tooltip: 'Switch theme'`, calls `onToggleTheme`, and swaps between `Icons.light_mode_outlined` (dark mode) and `Icons.dark_mode_outlined` (light mode).
-
-## 8. `lib/widgets/message_bubble.dart`
-
-- `MessageBubble extends StatelessWidget` with `required this.message`, `required this.onTranslate`, and `super.key`.
-- Computes `isMe`, `bubbleColor` (primary color for outgoing, `#2C2C32` dark / `#E9EAF0` light for incoming), `textColor` (white for outgoing, `colorScheme.onSurface` for incoming), and `translationAvailable` (`message.teluguText != null`).
-- Wraps `Align` in a `LayoutBuilder` so `ConstrainedBox(maxWidth: constraints.maxWidth * 0.78)` caps bubble width relative to the chat column rather than the entire browser window.
-- `Align` places outgoing bubbles at `Alignment.centerRight` and incoming bubbles at `Alignment.centerLeft`.
-- `BoxDecoration` rounds corners to radius `20`, tightening the bottom sender-side corner to `5` for an iOS-style speech tail.
-- Displays `message.displayedText`, `message.formattedTime` (with `withValues(alpha: 0.68)`), and a `TextButton` keyed with `ValueKey('translate-${message.id}')`.
-- When `translationAvailable` is `true`, the button invokes `onTranslate` and displays `'English'` when translated or `'తెలుగు'` when showing English. When `false`, `onPressed` is `null`, the label reads `'No translation'`, and the disabled color uses `textColor.withValues(alpha: 0.45)`.
-
-## 9. `lib/widgets/message_composer.dart`
-
-- `MessageComposer extends StatelessWidget` with `required this.controller`, `required this.onSend`, and `super.key`.
-- Sets `inputColor` to `#26262C` in dark mode and `Colors.white` in light mode.
-- Uses a `Row` (`crossAxisAlignment: CrossAxisAlignment.end`) containing:
-  - `Expanded` → `TextField` supporting `minLines: 1`, `maxLines: 4`, `textInputAction: TextInputAction.send`, `onSubmitted: (_) => onSend()`, `hintText: 'iMessage'`, rounded `OutlineInputBorder` (radius `26`), and a focused border using `theme.colorScheme.primary.withValues(alpha: 0.55)`.
-  - `Material` (`CircleBorder`, `color: theme.colorScheme.primary`) wrapping an `IconButton` with `tooltip: 'Send message'`, `onPressed: onSend`, and `Icons.arrow_upward_rounded`.
-
-## 10. `test/widget_test.dart`
-
-Contains seven widget tests using a local `configureViewport` helper that sets viewport size and resets it via `addTearDown`:
-
-1. `renders five initial sample messages with timestamps`: confirms all five English texts, five `MessageBubble` widgets, and five 12-hour timestamps render.
-2. `aligns incoming messages left and outgoing messages right`: inspects the outermost `Align` inside each bubble (`message-1`, `3`, `4` left; `message-2`, `5` right).
-3. `sending a message adds it, disables translation, and clears input`: sends `'  Hello from me  '`, checks trimmed text appears right-aligned as `message-6`, checks the input controller is cleared, and confirms `translate-6` is disabled with `'No translation'`.
-4. `empty and spaces-only text are rejected`: taps Send on empty input and `'   '`, confirming `message-6` is never created and the rejected spaces remain in the field.
-5. `sample message toggles independently between English and Telugu`: toggles `translate-5` to Telugu while verifying `message-1` stays English, then toggles `translate-5` back to English.
-6. `automatically scrolls to the latest message after sending`: uses a `400x500` viewport, sends six messages, and asserts the `ListView`'s `ScrollController` has `maxScrollExtent > 0` and `pixels == maxScrollExtent`.
-7. `theme button toggles between light and dark modes`: verifies brightness transitions light → dark → light when tapping `Switch theme`.
-
-## 11. Color API Note
-
-All translucent colors use `Color.withValues(alpha: ...)` instead of the deprecated `Color.withOpacity(...)` API so the code stays clean on Flutter 3.27+ (including Flutter 3.50.0).
+- `test/widget_test.dart` (9 tests): initial 5 messages + timestamps + `3 unread`, left/right alignment, disabled Send on empty/spaces input, sending/clearing/re-disabling Send, tapping individual unread bubble & unread badge, independent Telugu↔English toggling, auto-scrolling to `maxScrollExtent`, full unmount/remount restart persistence, and light/dark/light theme toggling.
+- `test/message_storage_service_test.dart` (2 tests): JSON round-trip persistence and corrupted JSON / `clearMessages()`.
+- `test/translation_service_test.dart` (2 tests): MyMemory parsing + caching and error/quota/empty handling.

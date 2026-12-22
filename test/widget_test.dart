@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mini_chat/main.dart';
 import 'package:mini_chat/widgets/message_bubble.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   void configureViewport(
     WidgetTester tester, {
     Size size = const Size(900, 1200),
@@ -14,30 +19,35 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
-  testWidgets('renders five initial sample messages with timestamps', (
-    tester,
-  ) async {
-    configureViewport(tester);
-    await tester.pumpWidget(const MiniChatApp());
-    await tester.pumpAndSettle();
+  Finder sendIconButton() =>
+      find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded);
 
-    expect(find.text('Good morning!'), findsOneWidget);
-    expect(find.text('How are you?'), findsOneWidget);
-    expect(find.text('I am fine, thank you.'), findsOneWidget);
-    expect(find.text('Are you coming to the meeting?'), findsOneWidget);
-    expect(find.text('Yes, I will be there at 10.'), findsOneWidget);
-    expect(find.byType(MessageBubble), findsNWidgets(5));
+  testWidgets(
+    'renders five initial messages with timestamps and unread count',
+    (tester) async {
+      configureViewport(tester);
+      await tester.pumpWidget(const MiniChatApp());
+      await tester.pumpAndSettle();
 
-    // Each sample message displays a 12-hour formatted timestamp (e.g. "9:42 AM").
-    final timePattern = RegExp(r'\b\d{1,2}:\d{2} (AM|PM)\b');
-    final timestamps = find.byWidgetPredicate(
-      (widget) =>
-          widget is Text &&
-          widget.data != null &&
-          timePattern.hasMatch(widget.data!),
-    );
-    expect(timestamps, findsNWidgets(5));
-  });
+      expect(find.text('Good morning!'), findsOneWidget);
+      expect(find.text('How are you?'), findsOneWidget);
+      expect(find.text('I am fine, thank you.'), findsOneWidget);
+      expect(find.text('Are you coming to the meeting?'), findsOneWidget);
+      expect(find.text('Yes, I will be there at 10.'), findsOneWidget);
+      expect(find.byType(MessageBubble), findsNWidgets(5));
+      expect(find.text('3 unread'), findsOneWidget);
+
+      // Each sample message displays a 12-hour formatted timestamp (e.g. "9:42 AM").
+      final timePattern = RegExp(r'\b\d{1,2}:\d{2} (AM|PM)\b');
+      final timestamps = find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            widget.data != null &&
+            timePattern.hasMatch(widget.data!),
+      );
+      expect(timestamps, findsNWidgets(5));
+    },
+  );
 
   testWidgets('aligns incoming messages left and outgoing messages right', (
     tester,
@@ -71,13 +81,41 @@ void main() {
     }
   });
 
+  testWidgets('disables Send button while input is empty or whitespace-only', (
+    tester,
+  ) async {
+    configureViewport(tester);
+    await tester.pumpWidget(const MiniChatApp());
+    await tester.pumpAndSettle();
+
+    // Empty input: button is disabled.
+    expect(tester.widget<IconButton>(sendIconButton()).onPressed, isNull);
+
+    // Spaces-only input: button stays disabled.
+    await tester.enterText(find.byType(TextField), '   ');
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(sendIconButton()).onPressed, isNull);
+    expect(find.byKey(const ValueKey('message-6')), findsNothing);
+
+    // Valid text: button becomes enabled.
+    await tester.enterText(find.byType(TextField), 'Hi');
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(sendIconButton()).onPressed, isNotNull);
+
+    // Clearing back to empty: button disables again.
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(tester.widget<IconButton>(sendIconButton()).onPressed, isNull);
+  });
+
   testWidgets(
-    'sending a message adds it, disables translation, and clears input',
+    'sending a message adds it, clears input, and disables Send again',
     (tester) async {
       configureViewport(tester);
       await tester.pumpWidget(const MiniChatApp());
       await tester.enterText(find.byType(TextField), '  Hello from me  ');
-      await tester.tap(find.byTooltip('Send message'));
+      await tester.pump();
+      await tester.tap(sendIconButton());
       await tester.pumpAndSettle();
 
       expect(find.text('Hello from me'), findsOneWidget);
@@ -85,6 +123,7 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '',
       );
+      expect(tester.widget<IconButton>(sendIconButton()).onPressed, isNull);
 
       final newAlign = tester.widget<Align>(
         find
@@ -104,25 +143,30 @@ void main() {
     },
   );
 
-  testWidgets('empty and spaces-only text are rejected', (tester) async {
+  testWidgets('unread count updates when reading individual or all messages', (
+    tester,
+  ) async {
     configureViewport(tester);
     await tester.pumpWidget(const MiniChatApp());
-
-    // Empty submission
-    await tester.tap(find.byTooltip('Send message'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('message-6')), findsNothing);
-
-    // Whitespace-only submission
-    await tester.enterText(find.byType(TextField), '   ');
-    await tester.tap(find.byTooltip('Send message'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('message-6')), findsNothing);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      '   ',
-    );
+    expect(find.text('3 unread'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unread-dot-1')), findsOneWidget);
+
+    // Tapping an unread incoming bubble marks it read.
+    await tester.tap(find.text('Good morning!'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 unread'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unread-dot-1')), findsNothing);
+
+    // Tapping the unread badge marks all remaining incoming messages read.
+    await tester.tap(find.byKey(const ValueKey('unread-badge')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0 unread'), findsOneWidget);
+    expect(find.byKey(const ValueKey('unread-dot-3')), findsNothing);
+    expect(find.byKey(const ValueKey('unread-dot-4')), findsNothing);
   });
 
   testWidgets(
@@ -158,7 +202,8 @@ void main() {
 
     for (var i = 1; i <= 6; i++) {
       await tester.enterText(find.byType(TextField), 'Scroll test message $i');
-      await tester.tap(find.byTooltip('Send message'));
+      await tester.pump();
+      await tester.tap(sendIconButton());
       await tester.pumpAndSettle();
     }
 
@@ -169,6 +214,36 @@ void main() {
     expect(controller.position.pixels, controller.position.maxScrollExtent);
     expect(find.text('Scroll test message 6'), findsOneWidget);
   });
+
+  testWidgets(
+    'persists messages, translation state, and read state on restart',
+    (tester) async {
+      configureViewport(tester);
+      await tester.pumpWidget(const MiniChatApp());
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Saved across restart');
+      await tester.pump();
+      await tester.tap(sendIconButton());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('translate-5')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('unread-badge')));
+      await tester.pumpAndSettle();
+
+      // Unmount and pump a brand-new MiniChatApp to simulate an app restart.
+      await tester.pumpWidget(const SizedBox(key: ValueKey('unmounted')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const MiniChatApp(key: ValueKey('restarted')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved across restart'), findsOneWidget);
+      expect(find.text('అవును, నేను 10 గంటలకు అక్కడ ఉంటాను.'), findsOneWidget);
+      expect(find.text('0 unread'), findsOneWidget);
+    },
+  );
 
   testWidgets('theme button toggles between light and dark modes', (
     tester,
