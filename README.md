@@ -2,6 +2,11 @@
 
 An iOS-inspired, offline-only English–Telugu messaging interface built with Flutter and Dart using `setState`.
 
+## Live Preview
+
+- **Web App (GitHub Pages):** https://ansmihir.github.io/mini-chat-flutter/  
+  *(Automatically built and deployed via [`.github/workflows/deploy_pages.yml`](.github/workflows/deploy_pages.yml) — no local Flutter install required to view.)*
+
 ## Features
 
 - **Five preloaded English–Telugu messages** rendered as incoming (left) and outgoing (right) chat bubbles.
