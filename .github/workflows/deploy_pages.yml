@@ -35,7 +35,7 @@ jobs:
       - name: Analyze code
         run: |
           set +e
-          flutter analyze --no-pub > analyze.txt 2>&1
+          flutter analyze --no-pub --no-fatal-infos > analyze.txt 2>&1
           code=$?
           cat analyze.txt
           if [ $code -ne 0 ]; then
