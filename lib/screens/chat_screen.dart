@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/sample_messages.dart';
 import '../models/chat_message.dart';
+import '../services/translation_service.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/message_composer.dart';
@@ -24,6 +25,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = buildSampleMessages();
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final TranslationService _translationService = TranslationService();
   int _nextMessageId = 6;
 
   @override
@@ -38,6 +40,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
+    _translationService.dispose();
     super.dispose();
   }
 
@@ -47,10 +50,11 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    final messageId = _nextMessageId;
     setState(() {
       _messages.add(
         ChatMessage(
-          id: _nextMessageId,
+          id: messageId,
           sender: 'Me',
           englishText: text,
           teluguText: null,
@@ -64,6 +68,33 @@ class _ChatScreenState extends State<ChatScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToLatest();
+    });
+
+    _fetchTranslationForMessage(messageId, text);
+  }
+
+  Future<void> _fetchTranslationForMessage(int messageId, String text) async {
+    final translated = await _translationService.translateToTelugu(text);
+    if (!mounted || translated == null) {
+      return;
+    }
+
+    final index = _messages.indexWhere((message) => message.id == messageId);
+    if (index == -1) {
+      return;
+    }
+
+    final current = _messages[index];
+    setState(() {
+      _messages[index] = ChatMessage(
+        id: current.id,
+        sender: current.sender,
+        englishText: current.englishText,
+        teluguText: translated,
+        isMe: current.isMe,
+        sentAt: current.sentAt,
+        isTranslated: current.isTranslated,
+      );
     });
   }
 

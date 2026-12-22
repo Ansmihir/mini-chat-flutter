@@ -1,6 +1,6 @@
 # Mini Chat
 
-An iOS-inspired, offline-only English–Telugu messaging interface built with Flutter and Dart using `setState`.
+An iOS-inspired English–Telugu messaging interface built with Flutter and Dart using `setState`.
 
 ## Live Preview
 
@@ -9,9 +9,9 @@ An iOS-inspired, offline-only English–Telugu messaging interface built with Fl
 
 ## Features
 
-- **Five preloaded English–Telugu messages** rendered as incoming (left) and outgoing (right) chat bubbles.
-- **Individual offline translation toggles** (`తెలుగు` / `English`) on supplied messages with zero internet, backend, or API calls.
-- **Message composer with validation** that trims input, rejects empty and spaces-only messages, appends valid outgoing messages on the right, disables translation (`No translation`) for user-typed messages, and clears the input field.
+- **Five preloaded English–Telugu messages** rendered as incoming (left) and outgoing (right) chat bubbles using supplied local data.
+- **Individual translation toggles** (`తెలుగు` / `English`) on every bubble. Sample messages translate completely offline; newly sent messages fetch a free Telugu translation via [`lib/services/translation_service.dart`](lib/services/translation_service.dart) using the key-less [MyMemory API](https://mymemory.translated.net/doc/spec.php) (cached in memory; gracefully falls back to `No translation` if offline or rate-limited).
+- **Message composer with validation** that trims input, rejects empty and spaces-only messages, appends valid outgoing messages on the right, and clears the input field.
 - **Automatic scrolling** to the newest message after initial load and after every sent message.
 - **Timestamps** displayed in 12-hour format (`h:mm AM/PM`) inside each bubble.
 - **Light and dark themes** using Material 3 (`#0A84FF` seed color) toggled from the chat header.
