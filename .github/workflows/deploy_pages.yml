@@ -33,10 +33,30 @@ jobs:
         run: flutter pub get
 
       - name: Analyze code
-        run: flutter analyze
+        run: |
+          set +e
+          flutter analyze --no-pub > analyze.txt 2>&1
+          code=$?
+          cat analyze.txt
+          if [ $code -ne 0 ]; then
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error::$line"
+            done < <(head -n 20 analyze.txt)
+          fi
+          exit $code
 
       - name: Run widget tests
-        run: flutter test
+        run: |
+          set +e
+          flutter test --no-pub > test.txt 2>&1
+          code=$?
+          cat test.txt
+          if [ $code -ne 0 ]; then
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error::$line"
+            done < <(tail -n 20 test.txt)
+          fi
+          exit $code
 
       - name: Build Flutter web release
         run: flutter build web --release --base-href "/mini-chat-flutter/"
